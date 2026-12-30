@@ -1,0 +1,64 @@
+package kr.sangil.hike
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Xml
+import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+class DeviceTest {
+    private val c = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun photoBackupAndGpx() {
+        val db = Db.get(c); val ph = Photos(c)
+        val t0 = 1_780_000_000_000L
+        val id = db.newTrack("hike", "시험 <산행> & 사진", t0, "done")
+        db.setTrack(id, "geoid" to 23.0)
+        repeat(100) { db.addPt(id, Pt(t0 + it * 10_000L, 37.6 + it * 1e-4, 127.0, 123.0 + it, 5.0, null, 0)) }
+        db.finish(id, db.engine(db.track(id)!!), 990_000)
+
+        // 세로 사진(EXIF 회전 90도), 출발 500초 뒤 촬영
+        val src = File(c.cacheDir, "src.jpg")
+        src.outputStream().use { Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        ExifInterface(src).apply {
+            setAttribute(ExifInterface.TAG_ORIENTATION, "6")
+            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss").withZone(ZoneOffset.ofHours(9)).format(Instant.ofEpochMilli(t0 + 500_000)))
+            setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, "+09:00"); saveAttributes()
+        }
+        assertTrue(ph.import(id, Uri.fromFile(src)))
+        val p = db.photos(id).single()
+        assertEquals(37.605, p.lat!!, 1e-4); assertEquals(t0 + 500_000, p.t)
+        assertEquals(db.engine(db.track(id)!!).out[50].ele!! - 23.0, p.ele!!, 0.5)
+        val b = BitmapFactory.decodeFile(File(ph.dir, p.file).path)
+        assertEquals(1200, b.width); assertEquals(1600, b.height)
+        assertEquals(480, BitmapFactory.decodeFile(ph.thumb(p.file)!!.path).height)
+        FileProvider.getUriForFile(c, BuildConfig.APPLICATION_ID + ".files", ph.newFile())
+        db.caption(p.id, "정상")
+
+        // 백업 → 삭제 → 복원하면 그대로 돌아와야 한다
+        val zip = ByteArrayOutputStream().also { Backup(c, ph).write(it) }.toByteArray()
+        val old = db.track(id)!!; val dist = JSONObject(old.summary!!).getDouble("dist")
+        ph.delete(p.file); db.deleteTrack(id)
+        assertEquals(1, Backup(c, ph).read(ByteArrayInputStream(zip)))
+        assertEquals(0, Backup(c, ph).read(ByteArrayInputStream(zip)))
+        val back = db.tracks().single { it.uid == old.uid }
+        assertEquals(old.name, back.name); assertEquals("정상", db.photos(back.id).single().caption)
+        assertTrue(File(ph.dir, p.file).length() > 0)
+        val e = db.engine(back); assertEquals(dist, e.dist, 0.1)
+
+        val g = Gpx.read(Xml.newPullParser().apply { setInput(ByteArrayInputStream(Gpx.write(back.name, "hike", e, 23.0, emptyList()).toByteArray()), null) })
+        assertEquals(back.name, g.name); assertEquals(100, g.pts.size); assertEquals(100.0, g.pts[0].alt!!, 0.1)
+        ph.delete(p.file); db.deleteTrack(back.id)
+    }
+}

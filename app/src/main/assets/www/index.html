@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>운동수첩</title>
+<link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="app.css"></head>
+<body>
+<main id="rec" class="view"><div id="map"></div>
+  <div class="mapbtns"><button id="layer" class="chip"></button><button id="locate" class="chip" aria-label="내 위치로"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button><button class="chip sos" data-do="where">위치 알리기</button></div>
+  <div id="left"><div id="gps"></div><div id="notes"></div></div><section id="panel"></section></main>
+<main id="list" class="view scroll" hidden></main>
+<main id="set" class="view scroll" hidden></main>
+<nav id="tabs">
+  <button data-tab="rec"><svg viewBox="0 0 24 24"><path d="M2 20 9 6l4.500 8 2.500-4 6 10z"/></svg>기록</button>
+  <button data-tab="list"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM9 3v18M12 8h4M12 12h4"/></svg>내 운동</button>
+  <button data-tab="set"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h2M12 17h8"/><circle cx="16" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg>설정</button>
+</nav>
+<main id="detail" class="view scroll over" hidden></main>
+<div id="viewer" class="over" hidden></div>
+<div id="sheet" hidden></div>
+<div id="toast" role="status"></div>
+<script src="lib/leaflet.js"></script><script src="app.js"></script>
+</body></html>
