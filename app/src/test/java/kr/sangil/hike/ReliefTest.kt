@@ -23,6 +23,15 @@ class ReliefTest {
         assertEquals(811.5f, Relief.height(((32768 + 811) shr 8 shl 16) or ((32768 + 811) and 255 shl 8) or 128), 0.01f)
     }
 
+    /** 원본 자료의 잘못된 줄은 메우고, 진짜 골짜기와 봉우리는 그대로 둔다. */
+    @Test fun brokenLinesAreFilled() {
+        val good = FloatArray(65536) { 300f + it % 256 * 2 - it / 256 + if (it % 256 == 40) -30f else 0f }
+        val v = good.copyOf(); for (j in 0 until 256) { v[j * 256 + 232] = -5788f; v[j * 256 + 233] -= 90f }; for (i in 0 until 256) v[i] = -4000f
+        Relief.clean(v)
+        for (i in v.indices) { val e = abs(v[i] - good[i]); assertTrue("$i $e", if (i % 256 in 231..234 || i < 256) e < 35 else e == 0f) }
+        val sea = FloatArray(65536) { -2000f }; assertTrue(Relief.clean(sea).all { it == -2000f })
+    }
+
     /** 미리보기용: RELIEF_DEM 폴더의 실제 고도(raw float)를 그려 raw ARGB로 남긴다. 폴더가 없으면 건너뛴다. */
     @Test fun preview() {
         val dir = System.getenv("RELIEF_DEM")?.let(::File) ?: return

@@ -37,7 +37,7 @@ class DeviceTest {
         assertEquals(512, bmp.width)
         assertTrue((0 until 512).any { android.graphics.Color.alpha(bmp.getPixel(it, 256)) > 100 })   // 등고선
         assertNull(t.get("osm/19/7/7.png")); assertNull(t.get("../secret.png"))
-        for (k in listOf("osm/19/1", "topo/17/1", "relief/14/8", "relief/16/33", "dem/14")) File(c.filesDir, "tiles/$k").deleteRecursively()
+        for (k in listOf("osm/19/1", "topo/17/1", "relief2/14/8", "relief2/16/33", "dem/14")) File(c.filesDir, "tiles/$k").deleteRecursively()
     }
 
     @Test fun photoBackupAndGpx() {

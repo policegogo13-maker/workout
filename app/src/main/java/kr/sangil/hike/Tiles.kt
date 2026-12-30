@@ -33,6 +33,9 @@ class Tiles(c: Context, private val load: (String) -> ByteArray = Net::bytes) {
     private val path = Regex("(osm|topo|relief)/(\\d{1,2})/(\\d{1,7})/(\\d{1,7})\\.png")
     private val dems = LruCache<String, FloatArray>(24)
 
+    // 그리는 방법이 바뀌면 이름을 바꿔 예전에 그려 둔 조각을 버린다.
+    init { File(dir, "relief").let { if (it.exists()) Thread { it.deleteRecursively() }.start() } }
+
     fun get(p: String): ByteArray? {
         val (kind, zs, xs, ys) = (path.matchEntire(p) ?: return null).destructured
         val z = zs.toInt(); val x = xs.toInt(); val y = ys.toInt()
@@ -69,11 +72,11 @@ class Tiles(c: Context, private val load: (String) -> ByteArray = Net::bytes) {
         val bmp = BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inPremultiplied = false }) ?: return null
         if (bmp.width != 256 || bmp.height != 256) return null
         val px = IntArray(256 * 256); bmp.getPixels(px, 0, 256, 0, 0, 256, 256)
-        return FloatArray(px.size) { Relief.height(px[it]) }.also { dems.put(k, it) }
+        return Relief.clean(FloatArray(px.size) { Relief.height(px[it]) }).also { dems.put(k, it) }
     }
 
     private fun relief(p: String, z: Int, x: Int, y: Int): ByteArray? {
-        val f = File(dir, p)
+        val f = File(dir, p.replace("relief", RELIEF))
         if (f.exists()) return f.readBytes()
         var whole = true
         val r = Relief.render(z, x, y) { a, b -> dem(minOf(z, Relief.DEM_MAX), a, b).also { if (it == null) whole = false } } ?: return null
@@ -95,6 +98,8 @@ class Tiles(c: Context, private val load: (String) -> ByteArray = Net::bytes) {
 
     fun size() = dir.walk().filter { it.isFile }.sumOf { it.length() }
     fun clear() { dir.deleteRecursively() }
+
+    private companion object { const val RELIEF = "relief2" }
 
     private fun prune() {
         val all = dir.walk().filter { it.isFile }.sortedBy { it.lastModified() }.toList()

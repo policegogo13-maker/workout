@@ -6,6 +6,7 @@ import kotlin.math.*
 object Relief {
     const val SIZE = 512
     const val DEM_MAX = 14
+    private val AROUND = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1, 1 to 1, -1 to 1, 1 to -1, -1 to -1)
     private const val N = 256
 
     class Label(val x: Float, val y: Float, val degrees: Float, val text: String)
@@ -13,6 +14,33 @@ object Relief {
 
     /** Terrarium 형식 한 픽셀(RGB) → 고도(m) */
     fun height(rgb: Int) = ((rgb shr 16 and 255) * 256 + (rgb shr 8 and 255) + (rgb and 255) / 256f) - 32768f
+
+    /** 원본 자료에는 고도가 -수천 m로 잘못 들어간 가는 줄이 곳곳에 있다. 그 칸과 번진 이웃을 찾아 주변 높이로 메운다. */
+    fun clean(v: FloatArray): FloatArray {
+        val bad = ByteArray(N * N); val core = v.indices.filter { v[it] < -500 }
+        if (core.isEmpty() || core.size > N * N / 4) return v          // 깊은 바다
+        core.forEach { bad[it] = 1 }
+        fun around(c: Int, r: Int, f: (Int) -> Unit) {
+            for (j in max(0, c / N - r)..min(N - 1, c / N + r)) for (i in max(0, c % N - r)..min(N - 1, c % N + r)) f(j * N + i)
+        }
+        val near = ArrayList<Int>()
+        for (c in core) around(c, 2) { if (bad[it] == 0.toByte()) { bad[it] = 2; near.add(it) } }
+        for (c in near) {
+            val a = ArrayList<Float>(); around(c, 3) { if (bad[it] != 1.toByte()) a.add(v[it]) }
+            a.sort(); if (v[c] >= a[a.size / 2] - 40) bad[c] = 0
+        }
+        val from = v.copyOf()
+        for (c in v.indices) if (bad[c] != 0.toByte()) {
+            var s = 0f; var w = 0f
+            for ((dx, dy) in AROUND) for (k in 1..12) {
+                val i = c % N + dx * k; val j = c / N + dy * k
+                if (i !in 0 until N || j !in 0 until N) break
+                if (bad[j * N + i] == 0.toByte()) { s += from[j * N + i] / k; w += 1f / k; break }
+            }
+            if (w > 0) v[c] = s / w
+        }
+        return v
+    }
 
     /** 확대 정도에 맞는 (등고선 간격, 굵은 선 간격). 0이면 음영만. */
     private fun steps(z: Int) = when { z >= 15 -> 10 to 50; z == 14 -> 20 to 100; z in 12..13 -> 50 to 250; else -> 0 to 0 }
