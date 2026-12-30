@@ -1,7 +1,7 @@
 {
- "versionCode": 4,
- "versionName": "1.1.2",
- "notes": "실내처럼 GPS가 안 잡히는 곳에서도 대략 위치를 먼저 보여주고, 위치가 꺼져 있으면 알려드려요.",
- "file": "workout-1.1.2.apk",
- "sha256": "8517df771d3606c44cbfa9f3d2de991960dc282d5b21313748cb1eceb753fc81"
+ "versionCode": 5,
+ "versionName": "1.2.0",
+ "notes": "지난 코스 따라가기를 넣었어요. 남은 거리와 오르막, 도착까지 걸릴 시간을 보여주고 길을 벗어나면 알려드려요.",
+ "file": "workout-1.2.0.apk",
+ "sha256": "4c2ecf198a36d1f2ab35a759554d77165d6934d804ce437d9084bf5ea37e942d"
 }
