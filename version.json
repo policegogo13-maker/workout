@@ -1,7 +1,7 @@
 {
- "versionCode": 3,
- "versionName": "1.1.1",
- "notes": "일부 산의 지형도에 가짜 절벽 선이 보이던 문제를 고쳤어요.",
- "file": "workout-1.1.1.apk",
- "sha256": "c6e16dadaed642b4f455258921368b39a3a2ac029c38463b223d7b534f36a0d6"
+ "versionCode": 4,
+ "versionName": "1.1.2",
+ "notes": "실내처럼 GPS가 안 잡히는 곳에서도 대략 위치를 먼저 보여주고, 위치가 꺼져 있으면 알려드려요.",
+ "file": "workout-1.1.2.apk",
+ "sha256": "8517df771d3606c44cbfa9f3d2de991960dc282d5b21313748cb1eceb753fc81"
 }
