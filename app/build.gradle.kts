@@ -1,9 +1,12 @@
+import java.io.File
 import java.util.Properties
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
+// 서명 키는 저장소 밖에 둔다: SIGNING_DIR=/경로 gradle :app:assembleRelease
+val signingDir = File(System.getenv("SIGNING_DIR") ?: rootProject.file("signing").path)
 val signing = Properties().apply {
-    val f = rootProject.file("signing/signing.properties")
+    val f = File(signingDir, "signing.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
@@ -15,13 +18,14 @@ android {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = (project.findProperty("testCode") as String?)?.toInt() ?: 2
+        versionName = "1.1.0"
+        buildConfigField("String", "UPDATE_URL", "\"${project.findProperty("updateUrl") ?: "https://raw.githubusercontent.com/policegogo13-maker/workout/download/"}\"")
     }
     buildFeatures { buildConfig = true }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {
-            storeFile = rootProject.file("signing/release.jks")
+            storeFile = File(signingDir, "release.jks")
             storePassword = signing.getProperty("storePassword")
             keyAlias = signing.getProperty("keyAlias")
             keyPassword = signing.getProperty("storePassword")

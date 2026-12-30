@@ -20,6 +20,26 @@ import java.time.format.DateTimeFormatter
 class DeviceTest {
     private val c = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /** 지도 조각을 받아 저장하고, 신호가 없을 때 저장본으로 보여주는지. 지형 타일은 실제로 그려 본다. */
+    @Test fun tilesAreSavedAndDrawn() {
+        var online = true; val asked = ArrayList<String>()
+        fun png(argb: Int) = ByteArrayOutputStream().also { o ->
+            Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply {
+                for (y in 0 until 256) for (x in 0 until 256) { val h = 32768 + (if (argb == 0) 100 + x * 2 + y else 0); setPixel(x, y, (255 shl 24) or (h shl 8)) }
+            }.compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray()
+        val dem = png(0); val t = Tiles(c) { asked += it; if (online) dem else throw java.io.IOException("offline") }
+        for (p in listOf("osm/19/1/2.png", "topo/17/1/2.png", "relief/14/8/9.png", "relief/16/33/37.png")) {
+            online = true; asked.clear()
+            val a = t.get(p); assertNotNull(p, a); assertTrue(p, asked.isNotEmpty() || p.startsWith("relief/16"))
+            online = false; assertArrayEquals(p, a, Tiles(c) { throw java.io.IOException("offline") }.get(p))
+        }
+        val bmp = t.get("relief/14/8/9.png")!!.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        assertEquals(512, bmp.width)
+        assertTrue((0 until 512).any { android.graphics.Color.alpha(bmp.getPixel(it, 256)) > 100 })   // 등고선
+        assertNull(t.get("osm/19/7/7.png")); assertNull(t.get("../secret.png"))
+        for (k in listOf("osm/19/1", "topo/17/1", "relief/14/8", "relief/16/33", "dem/14")) File(c.filesDir, "tiles/$k").deleteRecursively()
+    }
+
     @Test fun photoBackupAndGpx() {
         val db = Db.get(c); val ph = Photos(c)
         val t0 = 1_780_000_000_000L

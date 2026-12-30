@@ -12,4 +12,16 @@
 빌드: `local.properties`에 `sdk.dir`를 적고 `gradle :app:assembleRelease`
 시험: `gradle :app:testDebugUnitTest`, 기기 연결 후 `gradle :app:connectedDebugAndroidTest`
 
-`signing/`의 키로 서명해야 기존 앱 위에 업데이트된다. 잃어버리면 업데이트할 수 없고, 공개 저장소에 올리면 안 된다.
+`signing.properties`와 `release.jks`가 든 폴더를 `SIGNING_DIR`로 알려줘야 서명된 APK가 나온다. 같은 키로 서명해야 기존 앱 위에 업데이트된다. 잃어버리면 업데이트할 수 없고, 공개 저장소에 올리면 안 된다.
+
+## 새 버전 배포
+
+앱은 `download` 브랜치의 `version.json`을 보고 스스로 업데이트한다.
+
+1. `app/build.gradle.kts`의 `versionCode`(1씩 증가)와 `versionName`을 올리고 `main`에 커밋
+2. `SIGNING_DIR=... gradle :app:assembleRelease`
+3. `download` 브랜치에 APK와, `versionCode`·`versionName`·`notes`·`file`·`sha256`을 맞춘 `version.json`을 올린다
+
+## 지도 자료
+
+지도 © OpenStreetMap 기여자. 지형도의 음영과 등고선은 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 고도 자료로 앱이 직접 그린다([출처 표기](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). 약 30m 간격 자료라 좁은 바위 봉우리는 실제보다 낮고 둥글게 나온다.

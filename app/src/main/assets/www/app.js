@@ -36,10 +36,11 @@ function kcal(sport, s, elapsed) {
 
 /* ── 지도 ── */
 const LAYERS = {
+  relief: { name: '지형도', max: 19, by: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · 고도 <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen, SRTM</a>' },
   osm: { name: '일반 지도', max: 19, by: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
-  topo: { name: '등고선 지도', max: 17, by: '© OpenStreetMap, SRTM · © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' },
+  topo: { name: 'OpenTopoMap', max: 17, by: '© OpenStreetMap, SRTM · © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' },
 }
-let layer = store.get('layer', 'osm')
+let layer = store.get('map', 'relief')
 const maps = []
 function makeMap(el) {
   const m = L.map(el, { zoomControl: false, preferCanvas: true }).setView([37.6587, 126.9779], 13)
@@ -49,10 +50,12 @@ function makeMap(el) {
 }
 function base(m) {
   if (m.base) m.base.remove()
-  m.base = L.tileLayer('/tiles/' + layer + '/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: LAYERS[layer].max, attribution: LAYERS[layer].by }).addTo(m)
+  if (m.relief) { m.relief.remove(); m.relief = null }
+  m.base = L.tileLayer('/tiles/' + (layer === 'topo' ? 'topo' : 'osm') + '/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: LAYERS[layer].max, attribution: LAYERS[layer].by }).addTo(m)
+  if (layer === 'relief') m.relief = L.tileLayer('/tiles/relief/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: 17, minZoom: 8, zIndex: 2 }).addTo(m)
 }
 function setLayer() {
-  layer = layer === 'osm' ? 'topo' : 'osm'; store.set('layer', layer)
+  const k = Object.keys(LAYERS); layer = k[(k.indexOf(layer) + 1) % k.length]; store.set('map', layer)
   maps.forEach(base); layerName()
 }
 const layerName = () => document.querySelectorAll('.layername').forEach(e => { e.textContent = LAYERS[layer].name })
@@ -412,12 +415,15 @@ function settings() {
     '<h2>백업</h2>' + row('모두 내보내기', '기록과 사진을 파일 하나로 저장합니다. 앱을 지우면 기록도 사라지니 가끔 해 두세요.', btn('backup', '저장')) +
     row('백업 불러오기', '이미 있는 기록은 건너뛰어요.', btn('restore', '열기')) + row('GPX 가져오기', '다른 운동 앱에서 내보낸 기록을 엽니다.', btn('importGpx', '열기')) +
     '<h2>지도</h2>' + row('신호 없는 곳에서 지도 보기', '한 번 본 지도는 저장돼요. 출발 전에 와이파이로 갈 곳을 확대해 둘러보면 신호가 없어도 보여요. 지금 ' + (i.tiles / 1048576).toFixed(1) + 'MB.', btn('clearTiles', '비우기')) +
+    '<h2>업데이트</h2>' + row('자동으로 확인', '앱을 열 때 새 버전이 있으면 받아 두고 알려드려요.', btn('auto', i.autoUpdate ? '켜짐' : '꺼짐')) + row('지금 버전 ' + esc(i.version), '운동 기록은 업데이트해도 그대로예요.', btn('check', '확인')) +
     '<p class="muted" style="margin-top:24px">운동수첩 ' + esc(i.version) + ' · 운동 기록은 이 휴대폰에만 저장됩니다.</p>'
   $('#goal').onchange = e => store.set('goal', e.target.value)
   $('#weight').onchange = e => { const v = parseFloat(e.target.value); if (v >= 20 && v <= 250) store.set('weight', v); else { localStorage.removeItem('weight'); if (e.target.value) toast('몸무게를 20~250kg 사이로 넣어 주세요') } }
   $('#set').querySelectorAll('[data-s]').forEach(b => { b.onclick = () => {
     const k = b.dataset.s
     if (k === 'screen') { store.set('screen', store.get('screen', '0') === '1' ? '0' : '1'); screen(); settings() }
+    else if (k === 'auto') { N.setAutoUpdate(!i.autoUpdate); settings() }
+    else if (k === 'check') N.checkUpdate(true)
     else if (k === 'voice') { N.setVoice(!i.voice); settings() }
     else if (k === 'clearTiles') ask('저장된 지도를 비울까요?', '신호가 없는 곳에서는 지도가 안 보이게 돼요. 기록은 지워지지 않아요.', '비우기', () => { N.clearTiles(); settings() })
     else N[k]()
@@ -452,6 +458,7 @@ window.App = {
     if (ev === 'toast') toast(d)
     else if (ev === 'busy') { if (d) { toast('처리하고 있어요…'); clearTimeout(toast.t) } }
     else if (ev === 'photos') { refreshPins(); if (cur) pics() }
+    else if (ev === 'update') { if (live.state === 'idle' && $('#sheet').hidden && !closeViewer) ask('새 버전 ' + esc(d.name) + '이 있어요', esc(d.notes) + '<br>설치하면 앱이 닫혀요. 운동 기록은 그대로 남아요.', '업데이트', () => N.installUpdate(), '나중에') }
     else if (ev === 'gpsOff') ask('위치(GPS)가 꺼져 있어요', '휴대폰의 위치 기능을 켜야 경로를 기록할 수 있어요.', '위치 켜기', () => N.gpsSettings())
     else if (ev === 'denied') ask('정확한 위치 권한이 필요해요', '앱 설정의 권한 → 위치에서 "앱 사용 중에만 허용"과 "정확한 위치 사용"을 켜 주세요.', '앱 설정 열기', () => N.appSettings())
     else if (ev === 'changed') {
@@ -462,9 +469,10 @@ window.App = {
           ask('배터리 제한을 풀어 주세요', '풀지 않으면 화면이 꺼진 사이에 휴대폰이 기록을 멈출 수 있어요.', '제한 풀기', () => N.askBattery(), '나중에')
         }
       }, 400)
-    } else if (ev === 'resume') { poll(); screen(); if (tab === 'set') settings() }
+    } else if (ev === 'resume') { poll(); screen(); if (live.state === 'idle') N.checkUpdate(false); if (tab === 'set') settings() }
   },
 }
 initLive(); go('rec')
+N.checkUpdate(false)
 if (!N.canLocate() && !isGroup(store.get('sport', 'hike'))) N.askLocation()
 setInterval(() => { if (!document.hidden && tab === 'rec' && !cur) poll() }, 1000)

@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     private val lm by lazy { getSystemService(LocationManager::class.java) }
+    private val updater by lazy { Updater(this) }
+    @Volatile private var fresh: Updater.New? = null
     private var resumed = false
     private var wantWatch = false
     private var watching = false
@@ -65,6 +67,7 @@ class MainActivity : Activity() {
         super.onCreate(b)
         db = Db.get(this); photos = Photos(this); tiles = Tiles(this)
         Recorder.load(this)
+        Updater.onResult = { ask, msg -> runOnUiThread { if (ask != null) tryStart(ask) else msg?.let(::toast) } }
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         web = WebView(this)
         web.setBackgroundColor(getColor(R.color.bg))
@@ -79,7 +82,7 @@ class MainActivity : Activity() {
             .addPathHandler("/photos/") { p -> file(File(photos.dir, p), photos.dir) }
             .addPathHandler("/thumbs/") { p -> if (p.contains('/')) null else photos.thumb(p)?.let { file(it, photos.thumbs) } }
             .addPathHandler("/tiles/") { p ->
-                tiles.get(p)?.let { WebResourceResponse("image/png", null, ByteArrayInputStream(it)) }
+                runCatching { tiles.get(p) }.onFailure { Log.w("sangil", "tile", it) }.getOrNull()?.let { WebResourceResponse("image/png", null, ByteArrayInputStream(it)) }
                     ?: WebResourceResponse("text/plain", null, 404, "Offline", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }.build()
         web.webViewClient = object : WebViewClient() {
@@ -109,7 +112,7 @@ class MainActivity : Activity() {
         watch(); emit("resume")
     }
     override fun onPause() { super.onPause(); resumed = false; watch() }
-    override fun onDestroy() { io.shutdown(); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { Updater.onResult = null; io.shutdown(); web.destroy(); super.onDestroy() }
 
     @Deprecated("WebView 안의 화면부터 닫는다")
     override fun onBackPressed() {
@@ -216,6 +219,24 @@ class MainActivity : Activity() {
         emit("changed"); toast("기록을 가져왔어요")
     }
 
+    /** 앱을 열 때 하루 네 번까지만 조용히 확인하고, 직접 누르면 바로 확인한다. */
+    private fun checkUpdate(byHand: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!byHand && (!prefs.getBoolean("autoUpdate", true) || now - prefs.getLong("updateChecked", 0) < 6 * 3600_000L)) return
+        if (byHand) toast("새 버전을 확인하고 있어요")
+        Thread {
+            try {
+                val n = updater.fetch(); fresh = n
+                prefs.edit().putLong("updateChecked", now).apply()
+                if (n != null) emit("update", JSONObject().put("name", n.name).put("notes", n.notes).put("byHand", byHand))
+                else if (byHand) toast("지금 쓰는 버전이 최신이에요")
+            } catch (e: Exception) {
+                Log.w("sangil", "update", e)
+                if (byHand) toast("확인하지 못했어요. 인터넷 연결을 확인해 주세요.")
+            }
+        }.start()
+    }
+
     private fun open(req: Int, i: Intent) = runOnUiThread { try { @Suppress("DEPRECATION") startActivityForResult(i, req) } catch (e: ActivityNotFoundException) { toast("열 수 있는 앱이 없어요") } }
     private fun doc(type: String) = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type)
 
@@ -297,6 +318,19 @@ class MainActivity : Activity() {
             val s = Engine().stats(0.0).put("dist", dist).put("movingMs", ms.toLong()).put("mini", JSONArray())
             db.setTrack(id, "ended" to (started + ms).toLong(), "active_ms" to ms.toLong(), "summary" to s.toString())
         }
+        @JavascriptInterface fun checkUpdate(byHand: Boolean) = this@MainActivity.checkUpdate(byHand)
+        @JavascriptInterface fun setAutoUpdate(on: Boolean) { prefs.edit().putBoolean("autoUpdate", on).apply() }
+        @JavascriptInterface fun installUpdate() {
+            val n = fresh ?: return
+            // 설치하면 앱이 다시 켜지므로 기록 중에는 하지 않는다.
+            if (Recorder.state != "idle") return toast("운동을 마친 뒤에 업데이트해 주세요")
+            if (!packageManager.canRequestPackageInstalls()) {
+                toast("이 앱의 설치를 허용한 뒤 다시 눌러 주세요")
+                runOnUiThread { tryStart(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
+                return
+            }
+            io.execute { try { updater.install(n.file) } catch (e: Exception) { Log.e("sangil", "install", e); toast("업데이트를 설치하지 못했어요") } }
+        }
         @JavascriptInterface fun setVoice(on: Boolean) { prefs.edit().putBoolean("voice", on).apply() }
         @JavascriptInterface fun follow(id: Long) = Recorder.follow(this@MainActivity, id)
         @JavascriptInterface fun guidePath(id: Long) = db.engine(db.track(id)!!).series(null, 2000).toString()
@@ -309,7 +343,7 @@ class MainActivity : Activity() {
             f.writeBytes(android.util.Base64.decode(b64, android.util.Base64.DEFAULT)); share(f, "image/jpeg")
         }
 
-        @JavascriptInterface fun info(): String = JSONObject().put("version", BuildConfig.VERSION_NAME).put("lastBackup", prefs.getLong("backedUp", 0)).put("voice", prefs.getBoolean("voice", true))
+        @JavascriptInterface fun info(): String = JSONObject().put("version", BuildConfig.VERSION_NAME).put("autoUpdate", prefs.getBoolean("autoUpdate", true)).put("lastBackup", prefs.getLong("backedUp", 0)).put("voice", prefs.getBoolean("voice", true))
             .put("battery", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
             .put("baro", getSystemService(android.hardware.SensorManager::class.java).getDefaultSensor(android.hardware.Sensor.TYPE_PRESSURE) != null)
             .put("tiles", tiles.size()).toString()
