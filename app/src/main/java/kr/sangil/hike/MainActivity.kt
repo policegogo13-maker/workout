@@ -53,10 +53,12 @@ class MainActivity : Activity() {
     @Volatile private var fresh: Updater.New? = null
     private var resumed = false
     private var wantWatch = false
-    private var watching = false
+    private var watching = 0        // 0 안 봄, 1 대략 위치만, 2 GPS까지
+    private val approx = LocationSink { Recorder.near(it) }
     private val nmea = OnNmeaMessageListener { s, _ -> Engine.geoidFromGga(s)?.let(Recorder::learn) }
-    private val here = object : LocationListener {
-        override fun onLocationChanged(l: Location) { if (Recorder.state != "rec") Recorder.fix(l, null) }
+    private val here = LocationSink { if (Recorder.state != "rec") Recorder.fix(it, null) }
+    private class LocationSink(val use: (Location) -> Unit) : LocationListener {
+        override fun onLocationChanged(l: Location) = use(l)
         override fun onProviderDisabled(p: String) {}
         override fun onProviderEnabled(p: String) {}
         @Deprecated("API 28 이하에서 호출됨") override fun onStatusChanged(p: String?, s: Int, b: Bundle?) {}
@@ -128,12 +130,19 @@ class MainActivity : Activity() {
 
     /** 기록 전에도 지도에 내 위치를 보여준다. 화면이 켜져 있을 때만 GPS를 쓴다. */
     private fun watch() {
-        val on = resumed && wantWatch && fine()
-        if (on == watching) return
-        if (on && lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
+        val want = if (!resumed || !wantWatch) 0 else if (fine()) 2 else if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) 1 else 0
+        if (want == watching) return
+        lm.removeUpdates(here); lm.removeUpdates(approx); lm.removeNmeaListener(nmea); watching = want
+        if (want == 0) return
+        // GPS는 실내에서 안 잡히고 밖에서도 늦을 수 있다. 마지막 위치와 와이파이·기지국 위치를 먼저 보여준다.
+        for (p in lm.allProviders) try {
+            lm.getLastKnownLocation(p)?.let(Recorder::near)
+            if (p == LocationManager.NETWORK_PROVIDER || p == "fused") lm.requestLocationUpdates(p, 5000L, 0f, approx, Looper.getMainLooper())
+        } catch (e: Exception) { Log.w("sangil", "provider $p", e) }
+        if (want == 2 && lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 0f, here, Looper.getMainLooper())
-            lm.addNmeaListener(nmea, android.os.Handler(Looper.getMainLooper())); watching = true
-        } else { lm.removeUpdates(here); lm.removeNmeaListener(nmea); watching = false }
+            lm.addNmeaListener(nmea, android.os.Handler(Looper.getMainLooper()))
+        }
     }
 
     /** 그룹운동은 실내라 GPS도 서비스도 필요 없다. 시각만 저장하고 알림에 시계를 띄운다. */
@@ -256,6 +265,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun watch(on: Boolean) = runOnUiThread { wantWatch = on; this@MainActivity.watch() }
         @JavascriptInterface fun askLocation() = runOnUiThread { if (!fine()) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1) }
         @JavascriptInterface fun canLocate() = fine()
+        @JavascriptInterface fun locationOn() = if (Build.VERSION.SDK_INT >= 28) lm.isLocationEnabled else lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
         @JavascriptInterface fun keepScreen(on: Boolean) = runOnUiThread { if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 
         @JavascriptInterface fun list(): String = JSONArray().also { a ->

@@ -86,15 +86,19 @@ const pin = p => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', ico
 let live = { state: 'idle' }, path = [], pathId = 0, got = 0, follow = true, liveMap, meDot, meAcc, lines, livePins, tab = 'rec', drawn = ''
 function initLive() {
   liveMap = makeMap('map')
+  // 위치를 잡기 전에는 지난번 있던 곳을, 처음이면 전국을 보여준다.
+  const at = store.get('at', '').split(',').map(Number); if (at.length === 2 && at.every(isFinite)) liveMap.setView(at, 14); else liveMap.setView([36.3, 127.8], 7)
   lines = L.layerGroup().addTo(liveMap); livePins = L.layerGroup().addTo(liveMap)
   meAcc = L.circle([0, 0], { radius: 1, color: '#1668C9', weight: 1, fillOpacity: .12, interactive: false })
-  meDot = L.marker([0, 0], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [20, 20] }) })
+  meDot = L.marker([0, 0], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="me" id="me"></div>', iconSize: [20, 20] }) })
   liveMap.on('dragstart', () => { follow = false })
   $('#layer').classList.add('layername'); $('#layer').onclick = setLayer; layerName()
   $('#locate').onclick = () => {
     if (!N.canLocate()) return N.askLocation()
+    if (!N.locationOn()) return App.on('gpsOff')
     follow = true
-    if (live.fix) liveMap.setView([live.fix.lat, live.fix.lon], Math.max(15, liveMap.getZoom())); else toast('GPS 신호를 찾고 있어요')
+    const f = live.fix; if (f) liveMap.setView([f.lat, f.lon], Math.max(f.rough ? 14 : 15, liveMap.getZoom()))
+    if (!f || f.rough) toast('GPS 신호를 찾고 있어요. 하늘이 트인 곳이면 더 빨리 잡혀요.')
   }
 }
 function poll() {
@@ -116,11 +120,13 @@ function poll() {
   const f = live.fix
   if (f) {
     meDot.setLatLng([f.lat, f.lon]).addTo(liveMap); meAcc.setLatLng([f.lat, f.lon]).setRadius(f.acc).addTo(liveMap)
-    if (follow && tab === 'rec') { if (!poll.once) { poll.once = 1; liveMap.setView([f.lat, f.lon], 16, { animate: false }) } else liveMap.panTo([f.lat, f.lon]) }
+    if (follow && tab === 'rec') { const step = f.rough ? 1 : 2; if ((poll.once || 0) < step) { poll.once = step; liveMap.setView([f.lat, f.lon], f.rough ? 14 : 16, { animate: false }); store.set('at', f.lat.toFixed(3) + ',' + f.lon.toFixed(3)) } else liveMap.panTo([f.lat, f.lon]) }
   }
-  const fresh = f && f.ageMs < 20000
-  $('#gps').innerHTML = !N.canLocate() ? '<i></i>위치 권한이 필요해요' : live.state === 'pause' || live.state === 'lost' ? '<i></i>기록 멈춤'
-    : fresh ? '<i class="ok"></i>GPS 오차 ' + Math.round(f.acc) + 'm' : '<i></i>GPS 신호 찾는 중'
+  const fresh = f && !f.rough && f.ageMs < 20000, off = !N.canLocate() ? '위치 권한 켜기' : !N.locationOn() ? '휴대폰 위치 켜기' : ''
+  if (f) $('#me').classList.toggle('old', !fresh)
+  const chip = off ? '<button data-do="locate"><i></i>' + off + '</button>' : live.state === 'pause' || live.state === 'lost' ? '<i></i>기록 멈춤'
+    : fresh ? '<i class="ok"></i>GPS 오차 ' + Math.round(f.acc) + 'm' : f && f.rough && f.ageMs < 6e5 ? '<i></i>대략 위치 · GPS 찾는 중' : '<i></i>GPS 신호 찾는 중'
+  if (chip !== poll.chip) $('#gps').innerHTML = poll.chip = chip
   N.watch(!$('#rec').classList.contains('indoor') && tab === 'rec'); notes(); panel(fresh)
 }
 let guideId = 0, guideLine = null
@@ -130,7 +136,7 @@ function drawGuide(id) {
   const segs = []; JSON.parse(N.guidePath(id)).forEach((p, i, a) => { if (!i || p[5] !== a[i - 1][5]) segs.push([]); segs[segs.length - 1].push([p[0], p[1]]) })
   guideLine = L.layerGroup([L.polyline(segs, { color: '#fff', weight: 9, opacity: .85, interactive: false }), L.polyline(segs, { color: '#3B4FB8', weight: 5, dashArray: '2 9', interactive: false })]).addTo(liveMap)
   guideLine.getLayers().reverse().forEach(l => l.bringToBack())
-  if (live.state === 'idle') { follow = false; poll.once = 1; liveMap.fitBounds(L.latLngBounds([].concat(...segs)), { padding: [40, 40], animate: false }) }
+  if (live.state === 'idle') { follow = false; poll.once = 2; liveMap.fitBounds(L.latLngBounds([].concat(...segs)), { padding: [40, 40], animate: false }) }
 }
 function notes() {
   const a = [], left = live.sunset - Date.now()
@@ -138,14 +144,15 @@ function notes() {
   else if (guideId) a.push('<button data-do="unfollow">길 따라가는 중 ✕</button>')
   if (live.sunset && left > 0 && left < 6 * 36e5 && (live.state === 'idle' ? store.get('sport', 'hike') : live.sport) === 'hike') a.push('일몰까지 ' + hm(left))
   
+  if (live.state === 'rec' && !isGroup(live.sport) && !live.n) a.push('GPS가 잡히면 기록돼요')
   const h = a.map(x => '<div>' + x + '</div>').join(''); if (h !== notes.h) $('#notes').innerHTML = notes.h = h
 }
 function where() {
   const f = live.fix
-  if (!f) return toast('아직 위치를 못 잡았어요. 하늘이 트인 곳에서 잠시 기다려 주세요.')
-  const no = N.point(f.lat, f.lon), old = Math.round(f.ageMs / 60000), ll = f.lat.toFixed(5) + ', ' + f.lon.toFixed(5)
-  const text = '[내 위치]\n' + (no ? '국가지점번호 ' + no + '\n' : '') + '위도·경도 ' + ll + '\n' + (f.ele != null ? '해발 약 ' + Math.round(f.ele) + 'm\n' : '') + '오차 ' + Math.round(f.acc) + 'm, ' + clock(Date.now() - f.ageMs) + ' 측정\nhttps://maps.google.com/?q=' + f.lat.toFixed(6) + ',' + f.lon.toFixed(6)
-  $('#sheet').innerHTML = '<div role="dialog" aria-modal="true"><p style="margin:0">' + (no ? '국가지점번호' : '위도, 경도') + '</p><div class="code">' + (no || ll) + '</div><p>' + (no ? ll + '<br>' : '') + '해발 ' + int(f.ele) + 'm · 오차 ' + Math.round(f.acc) + 'm' + (old > 0 ? ' · <b class="danger">' + old + '분 전 위치</b>' : '') + '</p><p>119에 신고할 때 이 번호를 불러 주면 위치를 찾을 수 있어요.</p><div class="btns" style="grid-template-columns:1fr 1fr"><button class="btn pine" id="send">위치 보내기</button><button class="btn go" id="sos">119 전화</button></div><button id="no" style="width:100%;margin-top:8px">닫기</button></div>'
+  if (!f || (f.rough && f.ageMs > 6e5)) return toast('아직 위치를 못 잡았어요. 하늘이 트인 곳에서 잠시 기다려 주세요.')
+  const no = f.rough ? '' : N.point(f.lat, f.lon), old = Math.round(f.ageMs / 60000), ll = f.lat.toFixed(5) + ', ' + f.lon.toFixed(5)
+  const text = (f.rough ? '[대략 위치]\n' : '[내 위치]\n') + (no ? '국가지점번호 ' + no + '\n' : '') + '위도·경도 ' + ll + '\n' + (f.ele != null ? '해발 약 ' + Math.round(f.ele) + 'm\n' : '') + '오차 ' + Math.round(f.acc) + 'm, ' + clock(Date.now() - f.ageMs) + ' 측정\nhttps://maps.google.com/?q=' + f.lat.toFixed(6) + ',' + f.lon.toFixed(6)
+  $('#sheet').innerHTML = '<div role="dialog" aria-modal="true"><p style="margin:0">' + (no ? '국가지점번호' : '위도, 경도') + '</p><div class="code">' + (no || ll) + '</div><p>' + (no ? ll + '<br>' : '') + '해발 ' + int(f.ele) + 'm · 오차 ' + Math.round(f.acc) + 'm' + (old > 0 ? ' · <b class="danger">' + old + '분 전 위치</b>' : '') + '</p><p>' + (f.rough ? '<b class="danger">아직 GPS가 안 잡힌 대략 위치예요.</b> 실제와 다를 수 있으니 주변에 보이는 것도 함께 알려 주세요.' : '119에 신고할 때 이 번호를 불러 주면 위치를 찾을 수 있어요.') + '</p><div class="btns" style="grid-template-columns:1fr 1fr"><button class="btn pine" id="send">위치 보내기</button><button class="btn go" id="sos">119 전화</button></div><button id="no" style="width:100%;margin-top:8px">닫기</button></div>'
   $('#sheet').hidden = false; $('#no').onclick = closeSheet; $('#send').onclick = () => N.shareText(text); $('#sos').onclick = () => N.dial119()
 }
 function panel(fresh) {
@@ -188,7 +195,7 @@ function refreshPins() {
   if (pathId) JSON.parse(N.photosOf(pathId)).filter(p => p.lat != null).forEach((p, i, a) => pin(p).on('click', () => viewer(a, i, refreshPins)).addTo(livePins))
 }
 const DO = {
-  where, backup() { N.backup() }, unfollow() { N.follow(0); poll() },
+  where, locate() { $('#locate').click() }, backup() { N.backup() }, unfollow() { N.follow(0); poll() },
   start() { const sp = store.get('sport', 'hike'); N.start(sp, sportName(sp)) }, resume() { N.resume() }, pause() { N.pause(); setTimeout(poll, 300) }, camera() { N.camera() },
   stop() {
     if (path.length < 2 && !isGroup(live.sport)) return ask('기록을 끝낼까요?', '아직 이동 경로가 없어서 저장하지 않고 지웁니다.', '지우고 끝내기', () => { N.remove(+N.stop()); poll() })

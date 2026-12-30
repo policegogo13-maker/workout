@@ -20,6 +20,27 @@ import java.time.format.DateTimeFormatter
 class DeviceTest {
     private val c = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /** 대략 위치는 GPS가 없을 때만 보이고, GPS가 잡히면 물러나며, 기록에는 들어가지 않는다. */
+    @Test fun roughLocationIsOnlyShown() {
+        Recorder.load(c); org.junit.Assume.assumeTrue(Recorder.state == "idle" && Recorder.lastFix == null)
+        fun at(p: String, lat: Double, acc: Float, agoMs: Long = 0) = android.location.Location(p).apply {
+            latitude = lat; longitude = 127.0; accuracy = acc; time = System.currentTimeMillis() - agoMs
+            elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos() - agoMs * 1_000_000 }
+        fun fix() = Recorder.live(0).optJSONObject("fix")
+        assertNull(fix())
+        Recorder.near(at("network", 37.1, 900f, 3_600_000)); assertEquals(37.1, fix()!!.getDouble("lat"), 0.0); assertTrue(fix()!!.getLong("ageMs") > 3_500_000)
+        Recorder.near(at("network", 37.2, 400f)); assertEquals(37.2, fix()!!.getDouble("lat"), 0.0)
+        Recorder.near(at("network", 37.3, 2000f)); assertEquals(37.2, fix()!!.getDouble("lat"), 0.0)     // 덜 정확한 값은 무시
+        assertTrue(fix()!!.getBoolean("rough")); assertNull(Recorder.here())                              // 사진에 엉뚱한 위치를 넣지 않는다
+        Recorder.start(c, "hike", "시험"); val id = Recorder.trackId
+        try {
+            Recorder.near(at("network", 37.25, 30f)); assertEquals(0, Recorder.engine.out.size)
+            Recorder.fix(at("gps", 37.4, 5f), null); assertEquals(1, Recorder.engine.out.size)
+            assertEquals(37.4, fix()!!.getDouble("lat"), 0.0); assertFalse(fix()!!.has("rough"))
+            Recorder.near(at("network", 37.5, 20f)); assertEquals(37.4, fix()!!.getDouble("lat"), 0.0); assertEquals(1, Recorder.engine.out.size)
+        } finally { Recorder.stop(); Db.get(c).deleteTrack(id) }
+    }
+
     /** 지도 조각을 받아 저장하고, 신호가 없을 때 저장본으로 보여주는지. 지형 타일은 실제로 그려 본다. */
     @Test fun tilesAreSavedAndDrawn() {
         var online = true; val asked = ArrayList<String>()

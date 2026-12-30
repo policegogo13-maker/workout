@@ -19,6 +19,9 @@ object Recorder {
     var engine = Engine(); private set
     var lastFix: Location? = null; private set
     var lastFixAt = 0L; private set
+    /** 와이파이·기지국으로 잡은 대략 위치. 지도 표시에만 쓰고 기록에는 절대 넣지 않는다. */
+    private var rough: Location? = null
+    private var roughAt = 0L
     var geoid: Double? = null; private set
     private var activeMs = 0L
     private var seg = 0
@@ -35,7 +38,7 @@ object Recorder {
         guide = e?.takeIf { it.out.size > 1 }?.let { Guide(id, it.out) }
     }
 
-    fun sunset(): Long? = lastFix?.let { Geo.sunset(System.currentTimeMillis(), it.latitude, it.longitude) }
+    fun sunset(): Long? = (lastFix ?: rough)?.let { Geo.sunset(System.currentTimeMillis(), it.latitude, it.longitude) }
 
     private fun watchOver(l: Location) {
         val say = onAlert ?: return
@@ -114,6 +117,22 @@ object Recorder {
         }
     }
 
+    @Synchronized fun near(l: Location) {
+        val at = System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
+        val old = rough
+        // 여러 곳에서 섞여 오므로, 방금 받은 더 정확한 값을 덜 정확한 값으로 덮지 않는다.
+        if (old != null && (at < roughAt || at - roughAt < 20_000 && l.accuracy > old.accuracy * 1.5f)) return
+        rough = l; roughAt = at
+    }
+
+    /** GPS가 끊긴 지 오래고 대략 위치가 더 새로우면 그쪽을 보여준다. */
+    private fun useRough(): Boolean {
+        val r = rough ?: return false
+        if (lastFix == null) return true
+        val gap = roughAt - lastFixAt
+        return gap > if (r.accuracy <= 100) 30_000 else 180_000
+    }
+
     @Synchronized fun learn(g: Double) {
         if (geoid != null) return
         geoid = g
@@ -128,8 +147,10 @@ object Recorder {
     }
 
     fun here(): Triple<Double, Double, Double?>? {
-        val l = lastFix ?: return null
-        if (System.currentTimeMillis() - lastFixAt > 180_000) return null
+        val now = System.currentTimeMillis()
+        val l = lastFix
+        if (l == null || now - lastFixAt > 180_000)
+            return rough?.takeIf { it.accuracy <= 100 && now - roughAt < 60_000 }?.let { Triple(it.latitude, it.longitude, null) }
         val e = if (state == "rec") engine.ele?.let { it - (geoidNow() ?: 0.0) } else null
         return Triple(l.latitude, l.longitude, e ?: fixEle())
     }
@@ -138,7 +159,10 @@ object Recorder {
         val g = if (state == "idle") geoid else geoidNow()
         val o = JSONObject().put("state", state).put("id", trackId).put("sport", sport).put("elapsedMs", elapsed())
             .put("sunset", sunset() ?: JSONObject.NULL).put("guide", guide?.id ?: 0).put("off", guide?.takeIf { it.off }?.away?.toInt() ?: JSONObject.NULL)
-        lastFix?.let {
+        if (useRough()) rough!!.let {
+            o.put("fix", JSONObject().put("lat", it.latitude).put("lon", it.longitude).put("acc", it.accuracy.toDouble()).put("rough", true)
+                .put("ele", JSONObject.NULL).put("speed", 0.0).put("ageMs", System.currentTimeMillis() - roughAt))
+        } else lastFix?.let {
             o.put("fix", JSONObject().put("lat", it.latitude).put("lon", it.longitude).put("acc", it.accuracy.toDouble())
                 .put("ele", fixEle() ?: JSONObject.NULL).put("speed", if (it.hasSpeed()) it.speed.toDouble() else 0.0)
                 .put("ageMs", System.currentTimeMillis() - lastFixAt))
