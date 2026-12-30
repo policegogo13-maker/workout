@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 연결할 수 있는 곳을 지도 서버로만 제한해, 연 기록이 밖으로 나갈 길을 막는다. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://tile.openstreetmap.org https://*.tile.opentopomap.org; connect-src https://s3.amazonaws.com; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<title>운동수첩 PC</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%231D4A38'/%3E%3Cpath d='M3 19 9.500 7l4 7 2-3L21 19z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="pc.css"></head>
+<body>
+<section id="start">
+  <div>
+    <h1>휴대폰 기록을 큰 화면에서</h1>
+    <p>운동수첩 백업 파일을 여기에 끌어다 놓으세요.</p>
+    <button id="pick" class="btn">백업 파일 고르기</button>
+    <p id="err" role="alert"></p>
+    <ol><li>휴대폰 운동수첩에서 <b>설정 → 모두 내보내기 → 저장</b>을 누릅니다.</li><li>저장한 <b>운동수첩_백업_날짜.zip</b> 파일을 PC로 옮깁니다. 압축은 풀지 마세요.</li><li>이 화면에 파일을 끌어다 놓습니다.</li></ol>
+    <p class="muted">파일은 이 브라우저 안에서만 읽고 어디에도 올리지 않아요. 다만 지도를 그리려면 보고 있는 지역의 지도 조각을 지도 서버에서 받아 옵니다.</p>
+  </div>
+</section>
+<div id="app" hidden>
+  <aside id="side">
+    <header><h1>운동수첩</h1><button id="again" class="link">다른 파일 열기</button></header>
+    <div id="filters"><select id="year" aria-label="연도"></select><select id="sport" aria-label="종목"></select><input id="q" type="search" placeholder="이름·메모 찾기" aria-label="이름이나 메모로 찾기"></div>
+    <div id="total"></div>
+    <div id="list"></div>
+  </aside>
+  <main>
+    <div id="mapbox"><div id="map"></div><div id="layers" role="radiogroup" aria-label="지도 종류"></div><p id="nomap" hidden></p></div>
+    <section id="under"></section>
+  </main>
+  <aside id="info" hidden></aside>
+</div>
+<div id="viewer" role="dialog" aria-modal="true" aria-label="사진" hidden></div>
+<input id="file" type="file" accept=".zip,application/zip" hidden>
+<div id="drop" hidden><b>여기에 놓으세요</b></div>
+<script src="lib/leaflet.js"></script><script src="engine.js"></script><script src="zip.js"></script><script src="pc.js"></script>
+</body></html>
