@@ -342,7 +342,7 @@ class MainActivity : Activity() {
             io.execute { try { updater.install(n.file) } catch (e: Exception) { Log.e("sangil", "install", e); toast("업데이트를 설치하지 못했어요") } }
         }
         @JavascriptInterface fun setVoice(on: Boolean) { prefs.edit().putBoolean("voice", on).apply() }
-        @JavascriptInterface fun follow(id: Long) = Recorder.follow(this@MainActivity, id)
+        @JavascriptInterface fun follow(id: Long, rev: Boolean) = Recorder.follow(this@MainActivity, id, rev)
         @JavascriptInterface fun guidePath(id: Long) = db.engine(db.track(id)!!).series(null, 2000).toString()
         @JavascriptInterface fun point(lat: Double, lon: Double) = Geo.pointNumber(lat, lon) ?: ""
         @JavascriptInterface fun shareText(s: String) = runOnUiThread { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s), null)) }

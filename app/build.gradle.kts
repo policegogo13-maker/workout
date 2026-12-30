@@ -18,8 +18,8 @@ android {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
-        versionCode = (project.findProperty("testCode") as String?)?.toInt() ?: 4
-        versionName = "1.1.2"
+        versionCode = (project.findProperty("testCode") as String?)?.toInt() ?: 5
+        versionName = "1.2.0"
         buildConfigField("String", "UPDATE_URL", "\"${project.findProperty("updateUrl") ?: "https://raw.githubusercontent.com/policegogo13-maker/workout/download/"}\"")
     }
     buildFeatures { buildConfig = true }

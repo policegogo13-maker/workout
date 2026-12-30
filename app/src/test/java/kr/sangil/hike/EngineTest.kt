@@ -123,11 +123,11 @@ class EngineTest {
     @Test fun guideWarnsOnceWhenLeaving() {
         val e = feed(Engine(), upDown(500), true, 0.0); val g = Guide(1, e.out)
         val on = e.out[100]; val side = 100 / 88000.0
-        repeat(9) { assertFalse(g.check(on.lat, on.lon + 5 * side, 5.0)) }   // 들머리 가는 길
-        assertFalse(g.check(on.lat, on.lon, 5.0))
+        repeat(9) { assertEquals(Guide.Event.NONE, g.check(on.lat, on.lon + 5 * side, 5.0)) }   // 들머리 가는 길
+        assertEquals(Guide.Event.NONE, g.check(on.lat, on.lon, 5.0))
         val r = List(8) { g.check(on.lat, on.lon + side, 5.0) }
-        assertEquals(1, r.count { it }, 0); assertTrue(g.off); assertEquals(100.0, g.away!!, 3.0)
-        g.check(on.lat, on.lon, 5.0); assertFalse(g.off)
+        assertEquals(1, r.count { it == Guide.Event.OFF }); assertEquals("서쪽", g.toward); assertTrue(g.off); assertEquals(100.0, g.away!!, 3.0)
+        assertEquals(Guide.Event.BACK, g.check(on.lat, on.lon, 5.0)); assertFalse(g.off)
     }
 
     @Test fun sealedBarometerFallsBackToGps() {

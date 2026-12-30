@@ -5,6 +5,7 @@ import android.location.Location
 import android.os.Build
 import org.json.JSONObject
 import java.time.LocalDateTime
+import kotlin.math.max
 import java.time.format.DateTimeFormatter
 
 /** 진행 중인 기록 한 건의 상태. 서비스와 화면이 함께 쓴다. 모든 변경은 즉시 DB에 남는다. */
@@ -32,19 +33,30 @@ object Recorder {
     /** 서비스가 알림으로 바꿔 보낸다. */
     var onAlert: ((String, String) -> Unit)? = null
 
-    fun follow(c: Context, id: Long) {
-        c.getSharedPreferences("app", Context.MODE_PRIVATE).edit().putLong("guide", id).apply()
-        val e = if (id > 0) Db.get(c).let { d -> d.track(id)?.let(d::engine) } else null
-        guide = e?.takeIf { it.out.size > 1 }?.let { Guide(id, it.out) }
+    fun follow(c: Context, id: Long, rev: Boolean = false) {
+        c.getSharedPreferences("app", Context.MODE_PRIVATE).edit().putLong("guide", id).putBoolean("guideRev", rev).apply()
+        val t = if (id > 0) Db.get(c).track(id) else null
+        val e = t?.let { Db.get(c).engine(it) }
+        val g = e?.takeIf { it.out.size > 1 }?.let { Guide(id, it.out, rev, t.sport, t.name, it.movingMs) }
+        // 기록 도중에 고르거나 앱이 되살아났으면 지금까지 온 길을 짚어 어디쯤인지 맞춘다.
+        synchronized(this) {
+            if (g != null && state != "idle") engine.out.let { o -> for (i in o.indices) g.check(o[i].lat, o[i].lon, 5.0, if (i == o.size - 1) engine.movingMs else (engine.movingMs * (i + 1.0) / o.size).toLong()) }
+            guide = g
+        }
     }
 
     fun sunset(): Long? = (lastFix ?: rough)?.let { Geo.sunset(System.currentTimeMillis(), it.latitude, it.longitude) }
 
     private fun watchOver(l: Location) {
-        val say = onAlert ?: return
-        guide?.let { if (it.check(l.latitude, l.longitude, l.accuracy.toDouble())) say("길에서 벗어났어요", "따라가던 길에서 약 ${it.away!!.toInt()}m 떨어져 있어요. 지도를 확인하세요.") }
+        val say = { t: String, m: String -> onAlert?.invoke(t, m); Unit }
+        guide?.let { when (it.check(l.latitude, l.longitude, l.accuracy.toDouble(), engine.movingMs)) {
+            Guide.Event.OFF -> say("길에서 벗어났어요", "코스는 ${it.toward} ${it.away!!.toInt()}m에 있어요. 지도를 확인하세요.")
+            Guide.Event.BACK -> say("코스로 돌아왔어요", "계속 따라가면 돼요.")
+            Guide.Event.DONE -> say("코스 끝에 도착했어요", "수고하셨어요. 기록을 마치려면 종료를 누르세요.")
+            Guide.Event.NONE -> {}
+        } }
         val left = (sunset() ?: return) - System.currentTimeMillis()
-        if (sport == "hike" && !sunTold && left in 0..3_600_000) {
+        if (onAlert != null && sport == "hike" && !sunTold && left in 0..3_600_000) {
             sunTold = true
             say("해 지기 ${left / 60_000}분 전이에요", "산속은 더 빨리 어두워져요. 하산을 서두르고 랜턴을 준비하세요.")
         }
@@ -55,11 +67,12 @@ object Recorder {
         if (loaded) return
         loaded = true
         db = Db.get(c)
-        c.getSharedPreferences("app", Context.MODE_PRIVATE).getLong("guide", 0).let { if (it > 0) follow(c, it) }
-        val t = db.active() ?: return
+        val p = c.getSharedPreferences("app", Context.MODE_PRIVATE); val course = p.getLong("guide", 0)
+        val t = db.active() ?: return follow(c, course, p.getBoolean("guideRev", false))
         trackId = t.id; sport = t.sport; activeMs = t.activeMs; seg = t.seg; segStart = t.segStart; geoid = t.geoidKnown
         engine = db.engine(t)
         state = t.state
+        if (course > 0) follow(c, course, p.getBoolean("guideRev", false))
         if (state == "rec" && !indoor) {
             val last = maxOf(engine.out.lastOrNull()?.t ?: segStart, segStart)
             if (System.currentTimeMillis() - last > 120_000) {
@@ -83,6 +96,7 @@ object Recorder {
         trackId = db.newTrack(kind, name, now, "rec")
         engine = Engine(kind); activeMs = 0; seg = 0; sunTold = false; segStart = now; state = "rec"; save()
         geoid?.let { db.setTrack(trackId, "geoid" to it) }
+        guide?.let { follow(c, it.id, it.rev) }     // 지난 진행을 지우고 처음부터
     }
 
     @Synchronized fun pause() {
@@ -118,7 +132,8 @@ object Recorder {
     }
 
     @Synchronized fun near(l: Location) {
-        val at = System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
+        // 측정 시각을 미래로 잘못 적어 보내는 기기가 있어 지금보다 늦을 수 없게 한다.
+        val at = System.currentTimeMillis() - max(0L, (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000)
         val old = rough
         // 여러 곳에서 섞여 오므로, 방금 받은 더 정확한 값을 덜 정확한 값으로 덮지 않는다.
         if (old != null && (at < roughAt || at - roughAt < 20_000 && l.accuracy > old.accuracy * 1.5f)) return
@@ -129,8 +144,8 @@ object Recorder {
     private fun useRough(): Boolean {
         val r = rough ?: return false
         if (lastFix == null) return true
-        val gap = roughAt - lastFixAt
-        return gap > if (r.accuracy <= 100) 30_000 else 180_000
+        val quiet = System.currentTimeMillis() - lastFixAt
+        return roughAt > lastFixAt && quiet > if (r.accuracy <= 100) 30_000 else 180_000
     }
 
     @Synchronized fun learn(g: Double) {
@@ -158,7 +173,7 @@ object Recorder {
     @Synchronized fun live(from: Int): JSONObject {
         val g = if (state == "idle") geoid else geoidNow()
         val o = JSONObject().put("state", state).put("id", trackId).put("sport", sport).put("elapsedMs", elapsed())
-            .put("sunset", sunset() ?: JSONObject.NULL).put("guide", guide?.id ?: 0).put("off", guide?.takeIf { it.off }?.away?.toInt() ?: JSONObject.NULL)
+            .put("sunset", sunset() ?: JSONObject.NULL).put("course", guide?.json() ?: JSONObject.NULL)
         if (useRough()) rough!!.let {
             o.put("fix", JSONObject().put("lat", it.latitude).put("lon", it.longitude).put("acc", it.accuracy.toDouble()).put("rough", true)
                 .put("ele", JSONObject.NULL).put("speed", 0.0).put("ageMs", System.currentTimeMillis() - roughAt))
@@ -167,6 +182,7 @@ object Recorder {
                 .put("ele", fixEle() ?: JSONObject.NULL).put("speed", if (it.hasSpeed()) it.speed.toDouble() else 0.0)
                 .put("ageMs", System.currentTimeMillis() - lastFixAt))
         }
+        o.optJSONObject("fix")?.let { f -> guide?.let { o.getJSONObject("course").put("toStart", it.toStart(f.getDouble("lat"), f.getDouble("lon"))) } }
         if (state != "idle") {
             o.put("stats", engine.stats(g)).put("n", engine.out.size)
             o.put("path", if (from < engine.out.size) engine.series(g, if (from == 0) 3000 else 100_000, from) else org.json.JSONArray())

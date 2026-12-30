@@ -6,7 +6,8 @@
 
 - `Engine.kt` 거리·시간·고도 계산 (기록 중과 다시 볼 때 같은 코드)
 - `Recorder.kt` / `RecordService.kt` 진행 중인 기록, 화면이 꺼져도 도는 GPS 서비스
-- `Geo.kt` 국가지점번호, 일몰, 길 이탈 판정
+- `Geo.kt` 국가지점번호, 일몰
+- `Guide.kt` 지난 코스 따라가기 (진행, 남은 거리·오르막·시간, 이탈·도착 판정)
 - `assets/www` 화면(HTML/JS), `Bridge`로 네이티브와 연결
 
 빌드: `local.properties`에 `sdk.dir`를 적고 `gradle :app:assembleRelease`

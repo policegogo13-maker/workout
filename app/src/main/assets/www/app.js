@@ -116,7 +116,8 @@ function poll() {
     lines.last.addLatLng([p[0], p[1]]); path.push(p)
   }
   got = live.n || 0
-  if (live.guide !== guideId) drawGuide(live.guide)
+  const co = live.course, gk = co ? co.id + (co.rev ? 'r' : '') : ''
+  if (gk !== guideKey) drawGuide(co, gk)
   const f = live.fix
   if (f) {
     meDot.setLatLng([f.lat, f.lon]).addTo(liveMap); meAcc.setLatLng([f.lat, f.lon]).setRadius(f.acc).addTo(liveMap)
@@ -129,19 +130,21 @@ function poll() {
   if (chip !== poll.chip) $('#gps').innerHTML = poll.chip = chip
   N.watch(!$('#rec').classList.contains('indoor') && tab === 'rec'); notes(); panel(fresh)
 }
-let guideId = 0, guideLine = null
-function drawGuide(id) {
-  guideId = id; if (guideLine) { guideLine.remove(); guideLine = null }
+let guideKey = '', guideLine = null
+function drawGuide(co, key) {
+  const id = co && co.id
+  guideKey = key; if (guideLine) { guideLine.remove(); guideLine = null }
   if (!id) return
   const segs = []; JSON.parse(N.guidePath(id)).forEach((p, i, a) => { if (!i || p[5] !== a[i - 1][5]) segs.push([]); segs[segs.length - 1].push([p[0], p[1]]) })
   guideLine = L.layerGroup([L.polyline(segs, { color: '#fff', weight: 9, opacity: .85, interactive: false }), L.polyline(segs, { color: '#3B4FB8', weight: 5, dashArray: '2 9', interactive: false })]).addTo(liveMap)
   guideLine.getLayers().reverse().forEach(l => l.bringToBack())
-  if (live.state === 'idle') { follow = false; poll.once = 2; liveMap.fitBounds(L.latLngBounds([].concat(...segs)), { padding: [40, 40], animate: false }) }
+  const all = [].concat(...segs), ends = co.rev ? [all[all.length - 1], all[0]] : [all[0], all[all.length - 1]]
+  ;[['도착', '#3B4FB8', '#fff'], ['출발', '#fff', '#3B4FB8']].forEach(([t, bg, ink], i) => L.marker(ends[1 - i], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div class="end" style="background:' + bg + ';color:' + ink + '">' + t + '</div>' }) }).addTo(guideLine))
+  if (live.state === 'idle') { follow = false; poll.once = 2; setTimeout(() => { liveMap.invalidateSize({ animate: false }); liveMap.fitBounds(L.latLngBounds(all), { paddingTopLeft: [30, 50], paddingBottomRight: [125, 30], animate: false }) }, 60) }
 }
 function notes() {
   const a = [], left = live.sunset - Date.now()
-  if (live.off != null) a.push('<b class="alarm">길에서 ' + live.off + 'm 벗어남</b>')
-  else if (guideId) a.push('<button data-do="unfollow">길 따라가는 중 ✕</button>')
+  const co = live.course; if (co && co.off != null) a.push('<b class="alarm">코스는 ' + co.toward + ' ' + co.off + 'm</b>')
   if (live.sunset && left > 0 && left < 6 * 36e5 && (live.state === 'idle' ? store.get('sport', 'hike') : live.sport) === 'hike') a.push('일몰까지 ' + hm(left))
   
   if (live.state === 'rec' && !isGroup(live.sport) && !live.n) a.push('GPS가 잡히면 기록돼요')
@@ -156,13 +159,13 @@ function where() {
   $('#sheet').hidden = false; $('#no').onclick = closeSheet; $('#send').onclick = () => N.shareText(text); $('#sos').onclick = () => N.dial119()
 }
 function panel(fresh) {
-  const st = live.state, sp = st === 'idle' ? store.get('sport', 'hike') : live.sport, g = isGroup(sp)
+  const st = live.state, co = live.course, sp = st === 'idle' ? store.get('sport', 'hike') : live.sport, g = isGroup(sp)
   $('#rec').classList.toggle('indoor', g)
   if (st === 'idle') {
-    html('idle' + sp + (fresh ? int(live.fix.ele) : ''), () => (g ? hall(sp) : '') + '<div class="sports" role="radiogroup" aria-label="종목">' + Object.keys(SPORTS).map(k => '<button role="radio" data-sport="' + k + '" aria-checked="' + (k === kind(sp)) + '">' + icon(k) + SPORTS[k].name + '</button>').join('') + '</div>' +
+    html('idle' + sp + (fresh ? int(live.fix.ele) : '') + (g ? '' : guideKey + (co && co.toStart != null ? Math.round(co.toStart / 50) : '')), () => (g ? hall(sp) : '') + '<div class="sports" role="radiogroup" aria-label="종목">' + Object.keys(SPORTS).map(k => '<button role="radio" data-sport="' + k + '" aria-checked="' + (k === kind(sp)) + '">' + icon(k) + SPORTS[k].name + '</button>').join('') + '</div>' +
       (g ? '<div class="kinds" role="radiogroup" aria-label="운동 종류">' + Object.keys(GROUPS).map(k => '<button role="radio" data-sport="group:' + k + '" aria-checked="' + (sp === 'group:' + k) + '">' + GROUPS[k][0] + '</button>').join('') + '</div>'
-        : '<p class="muted" style="margin-top:12px">' + (fresh && live.fix.ele != null ? '현재 해발 <b style="color:var(--ink)">' + int(live.fix.ele) + 'm</b> · ' : '') + '시작하면 화면을 꺼도 계속 기록돼요.</p>') +
-      '<div class="btns"><button class="btn go" data-do="start">' + (g ? '운동' : SPORTS[sp].name) + ' 시작</button></div>')
+        : '<p class="muted" style="margin-top:12px">' + (fresh && live.fix.ele != null ? '현재 해발 <b style="color:var(--ink)">' + int(live.fix.ele) + 'm</b> · ' : '') + '시작하면 화면을 꺼도 계속 기록돼요.</p>' + (co ? courseCard(co) : '')) +
+      '<div class="btns"' + (g || co ? '' : ' style="grid-template-columns:1.25fr 1fr"') + '><button class="btn go" data-do="start">' + (g ? '운동 시작' : co ? '코스 따라 시작' : SPORTS[sp].name + ' 시작') + '</button>' + (g || co ? '' : '<button class="btn" data-do="course">지난 코스 따라가기</button>') + '</div>')
     return
   }
   const s = live.stats, f = live.fix, now = fresh ? recent() : null, split = s.splits[s.splits.length - 1], k = kcal(sp, s, live.elapsedMs)
@@ -174,14 +177,37 @@ function panel(fresh) {
     bike: [D, T, ['현재 km/h', fresh ? (f.speed * 3.6).toFixed(1) : '–'], ['평균 km/h', speed(s.dist, s.movingMs)], ['최고 km/h', s.top.toFixed(1)], U, E],
     group: [T, ['열량(추정)', k ? int(k) + '<small>kcal</small>' : '–']],
   }[kind(sp)]
-  html(st + sp, () => (st === 'lost' ? '<p class="warn">휴대폰이 기록을 중단시켰어요. 끊긴 곳까지는 저장돼 있으니 이어서 기록하세요.</p>' : '') +
+  html(st + sp + (co ? 'c' : ''), () => (st === 'lost' ? '<p class="warn">휴대폰이 기록을 중단시켰어요. 끊긴 곳까지는 저장돼 있으니 이어서 기록하세요.</p>' : '') +
     (g ? hall(sp) : '') +
-    '<div class="big">' + v.slice(0, 3).map((x, i) => '<div><b id="v' + i + '"></b><span>' + x[0] + '</span></div>').join('') + '</div>' +
+    (co && !g ? '<div class="course" id="cs"></div>' : '') + '<div class="big">' + v.slice(0, 3).map((x, i) => '<div><b id="v' + i + '"></b><span>' + x[0] + '</span></div>').join('') + '</div>' +
     (v.length > 3 ? '<div class="nums">' + v.slice(3).map((x, i) => '<div><b id="v' + (i + 3) + '"></b><span>' + x[0] + '</span></div>').join('') + '</div>' : '') +
     '<div class="btns three">' + (st === 'rec' ? '<button class="btn" data-do="pause">일시정지</button>' : '<button class="btn go" data-do="resume">이어서 기록</button>') +
     '<button class="btn pine" data-do="camera">사진 찍기</button><button class="btn" data-do="stop">종료</button></div>')
   v.forEach((x, i) => { $('#v' + i).innerHTML = x[1] })
+  if ($('#cs')) $('#cs').innerHTML = courseLine(co)
 }
+/* ── 코스 따라가기 ── */
+const dist = m => m < 1000 ? Math.round(m / 10) * 10 + 'm' : (m / 1000).toFixed(1) + 'km'
+function courseCard(c) {
+  return '<div class="course pick"><div><b>' + esc(c.name) + (c.rev ? ' (반대로)' : '') + '</b><span>' + dist(c.total) + ' · 오르막 ' + int(c.up) + 'm' + (c.ms ? ' · 약 ' + hm(c.ms) : '') + (c.toStart == null ? '' : c.toStart < 60 ? ' · 출발점에 있어요' : ' · 출발점까지 ' + dist(c.toStart)) + '</span></div><button data-do="turn">방향 바꾸기</button><button data-do="unfollow">취소</button></div>'
+}
+function courseLine(c) {
+  const end = '<button data-do="endcourse" aria-label="코스 따라가기 끝내기">✕</button>'
+  if (c.done) return '<div><b>코스 끝에 도착했어요</b></div>' + end
+  if (!c.joined) return '<div><b>코스로 가는 중</b><span>' + (c.toStart == null ? '' : '출발점까지 ' + dist(c.toStart)) + '</span></div>' + end
+  const dark = c.ms && live.sunset && kind(live.sport) === 'hike' && Date.now() + c.ms > live.sunset
+  return '<div><b>남은 길 ' + dist(c.rest) + ' · 오르막 ' + int(c.up) + 'm</b>' + (c.ms ? '<span' + (dark ? ' class="danger"' : '') + '>약 ' + hm(Math.max(6e4, c.ms)) + ' 뒤 도착' + (dark ? ', 해가 진 뒤예요' : ' (쉬는 시간 빼고)') + '</span>' : '') + '</div>' + end
+}
+function pickCourse() {
+  const f = live.fix && live.fix.ageMs < 864e5 ? live.fix : null
+  const a = JSON.parse(N.list()).filter(h => (h.stats.mini || []).length > 1).map(h => ({ h, d: f ? Math.min(...h.stats.mini.map(p => L.latLng(p[0], p[1]).distanceTo([f.lat, f.lon]))) : null }))
+  if (!a.length) return toast('따라갈 지난 기록이 아직 없어요. 경로가 있는 운동을 먼저 기록해 주세요.')
+  if (f) a.sort((x, y) => Math.max(500, x.d) - Math.max(500, y.d) || y.h.started - x.h.started)
+  $('#sheet').innerHTML = '<div role="dialog" aria-modal="true" aria-label="지난 코스 고르기"><h1 style="font-size:21px">어느 코스를 따라갈까요?</h1><p>' + (f ? '지금 있는 곳에서 가까운 순서예요.' : '최근 기록부터예요.') + '</p><div class="courses">' + a.map(({ h, d }) => '<button data-c="' + h.id + '">' + icon(h.sport) + '<strong>' + esc(h.name) + '</strong><span>' + km(h.stats.dist) + 'km · 오르막 ' + int(h.stats.up) + 'm · ' + hm(h.stats.movingMs || h.elapsedMs) + '<br>' + new Date(h.started).toLocaleDateString('ko-KR') + (d == null ? '' : d < 100 ? ' · 바로 근처' : ' · 여기서 ' + dist(d)) + '</span></button>').join('') + '</div><button class="btn small" id="no" style="width:100%;margin-top:12px">닫기</button></div>'
+  $('#sheet').hidden = false; $('#no').onclick = closeSheet
+  $('#sheet').querySelectorAll('[data-c]').forEach(b => { b.onclick = () => { closeSheet(); choose(+b.dataset.c, a.find(x => x.h.id === +b.dataset.c).h.sport) } })
+}
+function choose(id, sport) { if (live.state === 'idle') store.set('sport', sport); N.follow(id, false); go('rec') }
 const hall = sp => '<div class="hall">' + icon(sp) + '<h1>' + sportName(sp) + '</h1></div>'
 /* 최근 30초 움직임 */
 function recent() {
@@ -195,8 +221,9 @@ function refreshPins() {
   if (pathId) JSON.parse(N.photosOf(pathId)).filter(p => p.lat != null).forEach((p, i, a) => pin(p).on('click', () => viewer(a, i, refreshPins)).addTo(livePins))
 }
 const DO = {
-  where, locate() { $('#locate').click() }, backup() { N.backup() }, unfollow() { N.follow(0); poll() },
-  start() { const sp = store.get('sport', 'hike'); N.start(sp, sportName(sp)) }, resume() { N.resume() }, pause() { N.pause(); setTimeout(poll, 300) }, camera() { N.camera() },
+  where, locate() { $('#locate').click() }, backup() { N.backup() }, unfollow() { N.follow(0, false); poll() }, course: pickCourse, turn() { N.follow(live.course.id, !live.course.rev); poll() },
+  endcourse() { ask('코스 따라가기를 끝낼까요?', '운동 기록은 계속돼요.', '끝내기', () => DO.unfollow()) },
+  start() { const sp = store.get('sport', 'hike'); N.start(sp, sportName(sp)); if (guideKey) { follow = true; poll.once = 1 } }, resume() { N.resume() }, pause() { N.pause(); setTimeout(poll, 300) }, camera() { N.camera() },
   stop() {
     if (path.length < 2 && !isGroup(live.sport)) return ask('기록을 끝낼까요?', '아직 이동 경로가 없어서 저장하지 않고 지웁니다.', '지우고 끝내기', () => { N.remove(+N.stop()); poll() })
     ask('운동을 마칠까요?', (isGroup(live.sport) ? hm(live.elapsedMs) : km(live.stats.dist) + 'km') + '를 저장합니다. 끝낸 기록은 다시 이어갈 수 없어요.', '종료하고 저장', () => { const id = +N.stop(); poll(); detail(id) })
@@ -302,7 +329,7 @@ function detail(id) {
     '<input id="title" maxlength="60" aria-label="운동 이름" value="' + esc(d.name) + '" style="margin-top:20px"><p class="muted" style="margin:8px 0 10px">' + (g ? sportName(d.sport) + ' · ' : '') + day(d.started) + ' · ' + clock(d.started) + '–' + clock(d.ended) + '</p>' +
     '<div class="grid">' + cells.map(c => '<div><span>' + c[0] + '</span><b>' + c[1] + '</b></div>').join('') + '</div>' +
     '<p class="muted" style="margin-top:10px">' + (g ? '' : s.baro ? '기압계와 GPS를 함께 써서 고도를 계산했어요.' : 'GPS로만 고도를 계산해 오차가 10m 이상 날 수 있어요.') + (g || s.msl ? '' : ' 해발 보정값은 지역 평균으로 추정했어요.') + (k ? '' : ' 설정에 몸무게를 넣으면 열량이 나와요.') + '</p>' +
-    '<div class="btns" style="grid-template-columns:1fr 1fr">' + (g ? '' : '<button class="btn small" id="again">이 길 따라가기</button>') + '<button class="btn small" id="card">인증 카드</button></div>' + (g ? '' : '<div class="row"><b>종목 바꾸기</b><select id="sport" aria-label="종목">' + ['hike', 'run', 'walk', 'bike'].map(x => '<option value="' + x + '"' + (x === sp ? ' selected' : '') + '>' + SPORTS[x].name + '</option>').join('') + '</select></div>') + '<h2>사진</h2><div id="pics"></div><h2>메모</h2><textarea id="note" aria-label="메모" placeholder="날씨, 함께한 사람, 몸 상태">' + esc(d.note) + '</textarea>' +
+    '<div class="btns" style="grid-template-columns:1fr 1fr">' + (g ? '' : '<button class="btn small" id="again">이 코스 따라가기</button>') + '<button class="btn small" id="card">인증 카드</button></div>' + (g ? '' : '<div class="row"><b>종목 바꾸기</b><select id="sport" aria-label="종목">' + ['hike', 'run', 'walk', 'bike'].map(x => '<option value="' + x + '"' + (x === sp ? ' selected' : '') + '>' + SPORTS[x].name + '</option>').join('') + '</select></div>') + '<h2>사진</h2><div id="pics"></div><h2>메모</h2><textarea id="note" aria-label="메모" placeholder="날씨, 함께한 사람, 몸 상태">' + esc(d.note) + '</textarea>' +
     (rows.length ? '<h2>' + per + 'km마다</h2><table><tr><th>구간</th><th>걸린 시간</th><th class="track-cell"></th><th>오르막</th><th>내리막</th></tr>' + rows.map((x, i) => '<tr><td>' + (i + 1) * per + 'km</td><td>' + hms(x[0]).replace(/^0:/, '') + '</td><td class="track-cell"><div class="track" style="width:' + x[0] / slow * 100 + '%"></div></td><td>' + int(x[1]) + 'm</td><td>' + int(x[2]) + 'm</td></tr>').join('') + '</table>' : '') +
     '<button class="danger" id="del" style="margin-top:28px">이 기록 삭제</button></div>'
   el.hidden = false; el.scrollTop = 0
@@ -311,7 +338,7 @@ function detail(id) {
   $('#title').onchange = $('#note').onchange = save
   $('#dlayer').onclick = setLayer
   if (!g) $('#sport').onchange = e => { save(); N.setSport(id, e.target.value); detail(id) }
-  if (!g) $('#again').onclick = () => { N.follow(id); closeDetail(); go('rec'); toast('지도에 길을 표시했어요. 벗어나면 진동으로 알려드려요.') }
+  if (!g) $('#again').onclick = () => { closeDetail(); choose(id, d.sport); toast('코스를 표시했어요. 벗어나면 진동으로 알려드려요.') }
   $('#card').onclick = () => card(0)
   $('#del').onclick = () => ask('이 기록을 삭제할까요?', '경로와 앱 안의 사진이 지워지고 되돌릴 수 없어요.', '삭제', () => { const x = cur.id; cur.gone = 1; $('#title').remove(); N.remove(x); closeDetail() })
   dmap = makeMap('dmap'); layerName()

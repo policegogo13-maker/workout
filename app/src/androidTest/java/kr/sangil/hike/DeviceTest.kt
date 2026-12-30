@@ -23,22 +23,45 @@ class DeviceTest {
     /** 대략 위치는 GPS가 없을 때만 보이고, GPS가 잡히면 물러나며, 기록에는 들어가지 않는다. */
     @Test fun roughLocationIsOnlyShown() {
         Recorder.load(c); org.junit.Assume.assumeTrue(Recorder.state == "idle" && Recorder.lastFix == null)
-        fun at(p: String, lat: Double, acc: Float, agoMs: Long = 0) = android.location.Location(p).apply {
+        fun at(p: String, lat: Double, acc: Float, agoMs: Long) = android.location.Location(p).apply {
             latitude = lat; longitude = 127.0; accuracy = acc; time = System.currentTimeMillis() - agoMs
             elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos() - agoMs * 1_000_000 }
         fun fix() = Recorder.live(0).optJSONObject("fix")
         assertNull(fix())
         Recorder.near(at("network", 37.1, 900f, 3_600_000)); assertEquals(37.1, fix()!!.getDouble("lat"), 0.0); assertTrue(fix()!!.getLong("ageMs") > 3_500_000)
-        Recorder.near(at("network", 37.2, 400f)); assertEquals(37.2, fix()!!.getDouble("lat"), 0.0)
-        Recorder.near(at("network", 37.3, 2000f)); assertEquals(37.2, fix()!!.getDouble("lat"), 0.0)     // 덜 정확한 값은 무시
+        Recorder.near(at("network", 37.2, 400f, 0)); assertEquals(37.2, fix()!!.getDouble("lat"), 0.0)
+        Recorder.near(at("network", 37.3, 2000f, 0)); assertEquals(37.2, fix()!!.getDouble("lat"), 0.0)     // 덜 정확한 값은 무시
         assertTrue(fix()!!.getBoolean("rough")); assertNull(Recorder.here())                              // 사진에 엉뚱한 위치를 넣지 않는다
         Recorder.start(c, "hike", "시험"); val id = Recorder.trackId
         try {
-            Recorder.near(at("network", 37.25, 30f)); assertEquals(0, Recorder.engine.out.size)
-            Recorder.fix(at("gps", 37.4, 5f), null); assertEquals(1, Recorder.engine.out.size)
+            Recorder.near(at("network", 37.25, 30f, 0)); assertEquals(0, Recorder.engine.out.size)
+            Recorder.fix(at("gps", 37.4, 5f, 0), null); assertEquals(1, Recorder.engine.out.size)
             assertEquals(37.4, fix()!!.getDouble("lat"), 0.0); assertFalse(fix()!!.has("rough"))
-            Recorder.near(at("network", 37.5, 20f)); assertEquals(37.4, fix()!!.getDouble("lat"), 0.0); assertEquals(1, Recorder.engine.out.size)
+            Recorder.near(at("network", 37.5, 20f, -9_000_000_000)); assertEquals(37.4, fix()!!.getDouble("lat"), 0.0); assertEquals(1, Recorder.engine.out.size)
         } finally { Recorder.stop(); Db.get(c).deleteTrack(id) }
+        follow { p, la, acc, ago -> at(p, la, acc, ago) }
+    }
+
+    /** 저장된 기록을 코스로 골라 반대로 따라가고, 앱이 되살아나도 진행이 이어지는지. */
+    private fun follow(at: (String, Double, Float, Long) -> android.location.Location) {
+        val db = Db.get(c); val t0 = 1_700_000_000_000L; val old = db.newTrack("walk", "시험 코스", t0, "rec")
+        for (i in 0..300) db.addPt(old, Pt(t0 + i * 5000L, 37.0 + i * 6 / 111195.0, 127.0, 125.0 + i / 3.0, 5.0, null, 0))
+        db.finish(old, db.engine(db.track(old)!!), 1_500_000)
+        var id = 0L
+        fun course(): org.json.JSONObject = Recorder.live(0).getJSONObject("course")
+        try {
+            Recorder.follow(c, old, true); assertEquals("시험 코스", course().getString("name")); assertTrue(course().getBoolean("rev"))
+            assertEquals(1800.0, course().getDouble("total"), 30.0); assertTrue(course().getLong("ms") in 900_000..1_600_000)
+            Recorder.start(c, "walk", "시험"); id = Recorder.trackId; assertFalse(course().getBoolean("joined"))
+            for (i in 300 downTo 150) Recorder.fix(at("gps", 37.0 + i * 6 / 111195.0, 5f, 0), null)
+            assertTrue(course().getBoolean("joined")); assertEquals(900.0, course().getDouble("rest"), 30.0)
+            for (i in 0..150 step 5) db.addPt(id, Pt(t0 + 9_000_000 + i * 5000L, 37.0 + (300 - i) * 6 / 111195.0, 127.0, 125.0, 5.0, null, 0))
+            val g = Guide(old, db.engine(db.track(old)!!).out, true); db.engine(db.track(id)!!).out.forEach { g.check(it.lat, it.lon, 5.0) }
+            assertEquals(900.0, g.json().getDouble("rest"), 60.0)
+            for (i in 150 downTo 0) Recorder.fix(at("gps", 37.0 + i * 6 / 111195.0, 5f, 0), null)
+            assertTrue(course().getBoolean("done"))
+            Recorder.follow(c, 0); assertTrue(Recorder.live(0).isNull("course"))
+        } finally { Recorder.stop(); Recorder.follow(c, 0); db.deleteTrack(old); if (id > 0) db.deleteTrack(id) }
     }
 
     /** 지도 조각을 받아 저장하고, 신호가 없을 때 저장본으로 보여주는지. 지형 타일은 실제로 그려 본다. */

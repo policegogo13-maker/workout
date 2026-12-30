@@ -104,3 +104,10 @@ textarea{min-height:96px;resize:none;display:block}
 .recs{display:grid;grid-template-columns:1fr 1fr;grid-gap:10px}.recs button{background:var(--card);border-radius:14px;padding:12px 14px;text-align:left}.recs span,.recs em{display:block;font-size:13px;font-style:normal;color:var(--ink2)}.recs b{display:block;font-size:21px;line-height:1.35;white-space:nowrap}
 .form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-gap:12px;margin-top:16px}.form label{font-size:14px;color:var(--ink2)}.form input,.form select{display:block;width:100%;margin-top:4px;color:var(--ink);font-size:16px;padding:0 10px}
 .form label:nth-child(-n+2){grid-column:1/-1}
+/* 코스 */
+.course{display:flex;align-items:center;background:var(--soft);border-radius:12px;padding:2px 4px 2px 14px;margin-bottom:12px}.course>div{flex:1;min-width:0;padding:7px 0;line-height:1.4}
+.course b,.course span{display:block}.course b{font-size:16px}.course span{font-size:13.5px;color:var(--ink2)}.course span.danger{color:var(--ribbon)}.course button{flex:none;min-width:44px;padding:0 10px;font-size:14px;font-weight:600}
+.course.pick{margin:12px 0 0}
+.courses{max-height:52vh;overflow-y:auto;margin-top:12px;border-top:1px solid var(--line)}.courses button{display:grid;grid-template-columns:26px 1fr;grid-gap:0 12px;width:100%;text-align:left;padding:12px 0;border-bottom:1px solid var(--line)}
+.courses svg{width:26px;height:26px;color:var(--pine)}.courses span{grid-column:2;font-size:14px;color:var(--ink2)}
+.end{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-size:12px;font-weight:700;line-height:1;padding:5px 8px;border-radius:11px;border:2px solid #3B4FB8}
